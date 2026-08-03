@@ -14,7 +14,13 @@ async function login(page: Page, email: string) {
   await page.waitForURL('**/calendar')
 }
 
-test('主要画面のスクリーンショット', async ({ page }) => {
+async function openEvent(page: Page, title: string) {
+  await page.goto('/calendar?view=agenda')
+  await page.click(`a:has-text("${title}")`)
+  await page.waitForURL(/\/events\//)
+}
+
+test('カレンダー4ビュー', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await login(page, 'alice@example.com')
 
@@ -23,31 +29,73 @@ test('主要画面のスクリーンショット', async ({ page }) => {
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${OUT}/calendar-${view}.png`, fullPage: true })
   }
+})
 
+test('イベント作成フォーム', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await login(page, 'alice@example.com')
   await page.goto('/events/new')
   await page.screenshot({ path: `${OUT}/event-form.png`, fullPage: true })
+})
 
-  // 一般公開済みイベントの詳細（所有者視点）
-  await page.goto('/calendar?view=agenda')
-  await page.click('a:has-text("スターライト 夏の野外ライブ")')
-  await page.waitForURL(/\/events\//)
-  await page.screenshot({ path: `${OUT}/event-detail-owner.png`, fullPage: true })
+/**
+ * 同一イベントを3者の視点で撮る。加算的な公開範囲の効果が一番わかる。
+ * 「スターライト 夏の野外ライブ」はグループ公開＋一般公開の状態。
+ */
+test('同じイベントの3者視点', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
 
-  // 公開プレビューのダイアログ（ロック解除済みなので再ロックの確認から）
-  await page.goto('/calendar?view=agenda')
-  await page.click('a:has-text("ファンクラブ定例ミーティング")')
-  await page.waitForURL(/\/events\//)
+  // ① 所有者（アリス）— 全部見える
+  await login(page, 'alice@example.com')
+  await openEvent(page, 'スターライト 夏の野外ライブ')
+  const url = page.url()
+  await page.screenshot({ path: `${OUT}/view-1-owner.png`, fullPage: true })
+
+  // ② グループメンバー（ボブ）— 公開欄＋グループ欄。非公開欄は見えない
+  await page.context().clearCookies()
+  await login(page, 'bob@example.com')
+  await page.goto(url)
+  await page.screenshot({ path: `${OUT}/view-2-group-member.png`, fullPage: true })
+
+  // ③ 未ログインの第三者 — 公開欄のみ
+  await page.context().clearCookies()
+  await page.goto(url)
+  await page.screenshot({ path: `${OUT}/view-3-public.png`, fullPage: true })
+})
+
+test('公開プレビューのダイアログ', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await login(page, 'alice@example.com')
+  await openEvent(page, 'ファンクラブ定例ミーティング')
   await page.getByRole('button', { name: '🔓 一般公開のロックを解除する' }).click()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${OUT}/publish-dialog.png` })
+})
+
+test('グループとAPIトークン', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await login(page, 'alice@example.com')
 
   await page.goto('/groups')
   await page.screenshot({ path: `${OUT}/groups.png`, fullPage: true })
 
-  // 未ログインで見た公開ページ
-  await page.context().clearCookies()
-  await page.goto('/g/starlight-fc')
-  await page.screenshot({ path: `${OUT}/public-group-calendar.png`, fullPage: true })
+  await page.click('a:has-text("スターライト ファンクラブ")')
+  await page.waitForURL(/\/groups\//)
+  await page.screenshot({ path: `${OUT}/group-detail.png`, fullPage: true })
+
+  await page.goto('/settings/tokens')
+  await page.screenshot({ path: `${OUT}/api-tokens.png`, fullPage: true })
+})
+
+test('未ログインで見える画面', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  await page.goto('/')
+  await page.screenshot({ path: `${OUT}/landing.png`, fullPage: true })
+
   await page.goto('/discover')
   await page.screenshot({ path: `${OUT}/discover.png`, fullPage: true })
+
+  await page.goto('/g/starlight-fc')
+  await page.screenshot({ path: `${OUT}/public-group-calendar.png`, fullPage: true })
 })
