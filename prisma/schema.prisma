@@ -1,0 +1,233 @@
+// みんなのイベント共有カレンダー — データモデル
+//
+// 設計の要:
+//  1. 公開範囲は「加算的」。1つのイベントが グループ共有 と 一般公開 を同時に持てる。
+//     （TimeTree の「一般公開用カレンダーに再入力 → 登録漏れ」問題を構造的に回避する）
+//  2. 入力欄をスコープごとに物理分離。公開スコープ外のフィールドはサーバーで落とす。
+//  3. publicLockEnabled = 一般公開禁止フラグ。人間が UI で解除するまで一般公開できない。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum GroupRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  GROUP_SHARE_ADD
+  GROUP_SHARE_REMOVE
+  PUBLIC_UNLOCK
+  PUBLIC_RELOCK
+  PUBLISH_PUBLIC
+  UNPUBLISH_PUBLIC
+  COPY_FROM
+  COPIED_BY
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  displayName  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  events         Event[]             @relation("EventOwner")
+  memberships    GroupMember[]
+  subscriptions  EventSubscription[]
+  apiTokens      ApiToken[]
+  auditLogs      EventAuditLog[]     @relation("AuditActor")
+  createdInvites GroupInvite[]       @relation("InviteCreator")
+}
+
+model Group {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+
+  /// 一般公開カレンダー用の URL スラッグ (/g/[slug])
+  slug String @unique
+
+  /// グループの一般公開カレンダーページを有効にするか。
+  /// OFF の間は /g/[slug] は 404。個々のイベントの isPublic とは独立。
+  publicCalendarEnabled Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members GroupMember[]
+  shares  EventGroupShare[]
+  invites GroupInvite[]
+}
+
+model GroupMember {
+  id       String    @id @default(cuid())
+  groupId  String
+  userId   String
+  role     GroupRole @default(MEMBER)
+  joinedAt DateTime  @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model GroupInvite {
+  id          String    @id @default(cuid())
+  groupId     String
+  /// 招待 URL に埋め込むランダムトークン (/invite/[token])
+  token       String    @unique
+  createdById String
+  expiresAt   DateTime
+  maxUses     Int?
+  usedCount   Int       @default(0)
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  group     Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdBy User  @relation("InviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+model Event {
+  id      String @id @default(cuid())
+  ownerId String
+  owner   User   @relation("EventOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  // ---------------------------------------------------------------
+  // 🌐 公開欄 — 一般公開すると誰でも見られる。
+  // ---------------------------------------------------------------
+  publicTitle       String
+  publicDescription String?
+  publicLocation    String?
+
+  // ---------------------------------------------------------------
+  // 👥 グループ欄 — 共有先グループのメンバーまで。一般公開しても外には出ない。
+  // ---------------------------------------------------------------
+  groupNote     String?
+  groupLocation String?
+
+  // ---------------------------------------------------------------
+  // 🔒 非公開欄 — 本人のみ。どのスコープにも出さない。
+  // ---------------------------------------------------------------
+  privateMemo String?
+
+  startAt  DateTime
+  endAt    DateTime
+  allDay   Boolean  @default(false)
+  timeZone String   @default("Asia/Tokyo")
+
+  /// 将来の繰り返しイベント(RRULE)用。MVP では未使用。
+  recurrenceRule String?
+
+  // ---------------------------------------------------------------
+  // 公開範囲（加算的）
+  //   groupShares が 0 件 かつ isPublic=false → 自分のみ
+  //   groupShares が 1 件以上                 → そのグループのメンバーに公開
+  //   isPublic=true                          → 誰にでも公開（グループ共有と併用可）
+  // ---------------------------------------------------------------
+  isPublic Boolean @default(false)
+
+  /// 一般公開禁止フラグ。true の間は isPublic を true にできない。
+  /// 解除は Web UI にログインした本人のみ（API トークン / MCP からは不可）。
+  publicLockEnabled Boolean   @default(true)
+  publicUnlockedAt  DateTime?
+  publishedAt       DateTime?
+
+  // ---- コピー由来（元イベントが消えても残るよう値をコピーして保持）----
+  sourceEventId   String?
+  sourceOwnerName String?
+  /// コピー時点で元イベントが一般公開だったか。false なら再公開時に注意喚起を出す。
+  sourceWasPublic Boolean?
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  groupShares   EventGroupShare[]
+  subscriptions EventSubscription[]
+  auditLogs     EventAuditLog[]
+
+  @@index([ownerId, startAt])
+  @@index([isPublic, startAt])
+  @@index([startAt])
+}
+
+/// どのグループに公開するかの明示的な指定。
+model EventGroupShare {
+  eventId   String
+  groupId   String
+  createdAt DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, groupId])
+  @@index([groupId])
+}
+
+/// ID 参照インポート（購読）。元イベントに追従し、購読者は編集できない。
+/// 一覧取得のたびに可視性を再判定するため、元が非公開に戻れば自動的に見えなくなる。
+model EventSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  eventId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+  @@index([eventId])
+}
+
+model EventAuditLog {
+  id        String      @id @default(cuid())
+  eventId   String
+  actorId   String
+  action    AuditAction
+  detail    String?
+  createdAt DateTime    @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  actor User  @relation("AuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+}
+
+/// 外部クライアント / MCP サーバー用の個人アクセストークン。
+/// 生のトークンは保存せず sha256 ハッシュのみ保持する。
+model ApiToken {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  tokenHash String   @unique
+  /// 一覧表示用の先頭部分 (例: "cbx_a1b2c3d4")
+  prefix    String
+  /// events:read / events:write / events:publish / groups:read
+  scopes    String[]
+
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
