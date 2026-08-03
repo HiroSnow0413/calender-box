@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 antialiased;
+}
+
+/* スコープごとの入力欄の物理分離を、色と枠で一目で分かるようにする */
+.scope-section {
+  @apply rounded-lg border-2 p-4;
+}
+.scope-section--public {
+  @apply border-orange-300 bg-orange-50;
+}
+.scope-section--group {
+  @apply border-blue-300 bg-blue-50;
+}
+.scope-section--private {
+  @apply border-stone-300 bg-stone-100;
+}
+
+.field-label {
+  @apply mb-1 block text-sm font-medium text-stone-700;
+}
+.field-input {
+  @apply w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-stone-500 focus:ring-1 focus:ring-stone-500;
+}
+.btn {
+  @apply inline-flex items-center justify-center gap-1 rounded px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+.btn-primary {
+  @apply btn bg-stone-800 text-white hover:bg-stone-700;
+}
+.btn-secondary {
+  @apply btn border border-stone-300 bg-white text-stone-700 hover:bg-stone-100;
+}
+.btn-danger {
+  @apply btn bg-red-600 text-white hover:bg-red-500;
+}
+.btn-publish {
+  @apply btn bg-orange-600 text-white hover:bg-orange-500;
+}
