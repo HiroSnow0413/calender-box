@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+build
+.env
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+/playwright-report
+/test-results
+/blob-report
+/playwright/.cache
+/screenshots
+mcp-server/dist
+mcp-server/node_modules
