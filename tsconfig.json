@@ -17,5 +17,8 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "mcp-server/dist"]
+  // mcp-server は独自の package.json / tsconfig を持つ別パッケージ。
+  // ここに含めると、その依存を入れていない環境で `npm run build` が
+  // 型エラーで落ちる（mcp-server/node_modules がないため）。
+  "exclude": ["node_modules", "mcp-server"]
 }

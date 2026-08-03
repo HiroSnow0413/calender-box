@@ -6,5 +6,6 @@ const compat = new FlatCompat({ baseDirectory: dirname(fileURLToPath(import.meta
 
 export default [
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
-  { ignores: ['.next/**', 'node_modules/**', 'mcp-server/dist/**'] },
+  // mcp-server は別パッケージなので、ルートの lint 対象から外す
+  { ignores: ['.next/**', 'node_modules/**', 'mcp-server/**'] },
 ]
